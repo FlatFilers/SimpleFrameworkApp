@@ -12,16 +12,33 @@ See `.obvious/codebase-map.md`.
 
 ## Repo Guidance for Autobuild
 
-This is a .NET Framework 4.8 ASP.NET MVC 5 web application. Key facts for agents:
+FlatFilers/SimpleFrameworkApp — sample ASP.NET MVC 5 web application demonstrating GitHub Actions CI for .NET Framework apps (from timheuer's blog post; fork of timheuer/SimpleFrameworkApp).
 
-- **Runtime:** .NET Framework 4.8 (Windows only, requires MSBuild from Visual Studio 2019+)
-- **Package manager:** NuGet (packages.config style, not PackageReference)
+- **Runtime:** .NET Framework 4.8 (`net48`), ASP.NET MVC 5.2.7, Razor 3 views
+- **Package manager:** NuGet, `packages.config` style (not PackageReference) — 14 packages
 - **Solution:** `SimpleFrameworkApp.sln` — single project `SimpleFrameworkApp.csproj`
-- **Restore:** `nuget restore SimpleFrameworkApp.sln`
-- **Build:** `msbuild SimpleFrameworkApp.sln /p:Configuration=Release`
-- **CI:** GitHub Actions (`.github/workflows/build.yml`) — runs on `windows-latest` with `microsoft/setup-msbuild` and `NuGet/setup-nuget`
-- **No test project** — no unit tests in this repo
-- **No AGENTS.md, CLAUDE.md, or CONTRIBUTING.md** found
+- **Front end:** Bootstrap 3.4.1, jQuery 3.4.1, Modernizr, jQuery Validate — served via MVC bundles (unminified while `debug="true"`)
+- **External services:** none — no database, no cache, no required env vars or secrets
+- **CI:** `.github/workflows/build.yml` — `windows-latest` with `microsoft/setup-msbuild` + `NuGet/setup-nuget`: restore → `msbuild /p:Configuration=Release` → folder publish → Azure WebApp deploy (needs `AZURE_WEBAPP_PUBLISH_PROFILE` secret)
+- **No test project**, no linter — the C# compile is the only static check
+
+### Commands
+
+Canonical (Windows / CI — from README and build.yml):
+
+| Task | Command |
+|---|---|
+| Restore | `nuget restore SimpleFrameworkApp.sln` |
+| Build | `msbuild SimpleFrameworkApp.sln /p:Configuration=Release` |
+| Run | Visual Studio / IIS Express (F5) — `https://localhost:44389/` per csproj |
+
+Sandbox-verified (Linux / Mono — full detail in `.obvious/skills/local-dev/SKILL.md`):
+
+| Task | Command |
+|---|---|
+| Restore + build | `bash ~/tools/build-sfa.sh` |
+| Run dev server | `xsp4 --port 8080 --nonstop` (from repo root) |
+| Health check | `curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/` → `200` |
 
 ### Known Security Vulnerabilities (from NuGet restore audit)
 
@@ -31,30 +48,22 @@ This is a .NET Framework 4.8 ASP.NET MVC 5 web application. Key facts for agents
 | jQuery.Validation | 1.17.0 | High | GHSA-jxwx-85vp-gvwm |
 | Newtonsoft.Json | 12.0.2 | High | GHSA-5crp-9r3c-p9vr |
 
-## Local Verification
+## Local Verification Summary
 
-> **Warning:** Running full-repo typecheck, lint, or tests may OOM or timeout in the sandbox for large repos.
-> Use the scoped commands below when verifying changes.
+Verified on the repo sandbox (Mono 6.12 + xsp4, snapshot `q1o1drfyu78vckibf184:default`, 2026-08-24):
 
-### Verified Commands
-
-- **Restore:** `nuget restore SimpleFrameworkApp.sln` — verified working on sandbox
-- **Build:** NOT VERIFIED — MSBuild for .NET Framework 4.8 not available on sandbox (only MSBuild v4.0)
-- **Test:** NOT VERIFIED — no test project in repo
-
-### Scoped Workflow
-
-1. **Restore packages:** `nuget restore SimpleFrameworkApp.sln`
-2. **Build:** `msbuild SimpleFrameworkApp.sln /p:Configuration=Release` — requires Visual Studio 2019+ MSBuild, not available in sandbox
-3. **Test:** N/A — no test project
+- **Restore:** `mono ~/tools/nuget.exe restore SimpleFrameworkApp.sln` — exit 0, 14 packages into `packages/`. Prints a non-fatal `MSBUILD: error MSBUILD0004` warning (NuGet probing the deprecated xbuild shim); safe to ignore.
+- **Build:** `mcs` compiles all 6 C# files → `bin/SimpleFrameworkApp.dll` and stages 12 dependency DLLs + Roslyn compilers into `bin/`. Wrapped by `~/tools/build-sfa.sh`. (MSBuild for net48 does not exist on Linux.)
+- **Run:** `xsp4 --port 8080 --nonstop` serves the app from the repo root.
+- **Primary flows:** `GET /` → 200 (home), `GET /Home/About` → 200 (`<h2>About.</h2>`), `GET /Home/Contact` → 200 (`<h2>Contact.</h2>`); static assets (`/Content/bootstrap.css`, `/Scripts/jquery-3.4.1.js`) → 200; unknown action → 404.
+- **Browser check:** Chromium 151 + playwright-core (`node ~/tools/shots/shot.js`) — all three pages render, navbar clicks navigate Home → About → Contact, browser console clean (zero errors). Screenshots: `~/evidence/{home,about,contact,contact-after-nav}.png`.
+- **Tests / lint:** none exist in this repo — nothing to run.
 
 ## Sandbox Snapshot
 
-- **Snapshot ID:** N/A
-- **Captured:** N/A
-- **Dev stack healthy:** No — MSBuild for .NET Framework 4.8 not available on sandbox
-
-> **Note:** Snapshot skipped — dev stack not healthy. NuGet restore succeeded, but build and run require MSBuild from Visual Studio 2019+ which is not installed on the sandbox.
+- **Snapshot ID:** `q1o1drfyu78vckibf184:default`
+- **Captured:** 2026-08-24T17:18:30Z
+- **Dev stack healthy:** Yes — Mono 6.12 + xsp4 4.8 + NuGet CLI 7.9 + Chromium 151 installed; app builds, runs, and serves every primary flow on port 8080.
 
 ## Bibliography
 
